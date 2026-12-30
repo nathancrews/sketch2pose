@@ -1,0 +1,6 @@
+LIBRARY dsp_sketch2pose
+EXPORTS
+	getSDKVersion			@1
+	getPluginDefinition		@2
+SECTIONS
+	.data READ WRITE

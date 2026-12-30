@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sketch2pose"
+version = "0.1.0"
+description = "Sketch-to-Pose MCP server for DAZ Studio (Genesis 9) with live .dsa bridge and viewport feedback"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "Nathan Crews" }]
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.2.0,<2.0.0",
+    "pydantic>=2.0.0",
+    "pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+cv = [
+    "mediapipe>=0.10.14",
+    "numpy>=1.26.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+sketch2pose = "sketch2pose.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sketch2pose"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

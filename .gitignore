@@ -1,0 +1,44 @@
+# Installer creation tools & internal documentation (excluded from public repo)
+installer/
+Build-Installer.bat
+docs/PUBLISHING_PLAN.md
+docs/MONETIZATION_AND_MARKETING.md
+docs/PROJECT_STATUS.md
+docs/PRODUCT_BROCHURE.html
+docs/INSTALL_AND_SETUP_GUIDE.docx
+docs/INSTALL_AND_SETUP_GUIDE.pdf
+
+# Built binaries, packaged distributions, and installed artifacts
+dist/
+build_pyinstaller/
+cpp_plugin/build/
+cpp_plugin/out/
+*.msi
+*.exe
+*.zip
+*.dll
+*.lib
+*.exp
+*.pdb
+*.obj
+*.wixpdb
+*.spec
+
+# Scratch & local runtime files
+scratch/
+*.log
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# IDE & OS files
+.vs/
+.vscode/
+Thumbs.db
+.DS_Store

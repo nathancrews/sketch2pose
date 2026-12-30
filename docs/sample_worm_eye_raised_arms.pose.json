@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "description": "Sample pose document: worm's-eye view, figure facing viewer-left, far arm raised behind the head, near hand resting at the neck. Edit any field and call solve_pose(document_path=...) to continue from your corrections.",
+  "sketch_aspect": 1.2158,
+  "keypoints": {
+    "head": [0.60, 0.37],
+    "nose": [0.489, 0.408],
+    "chin": [0.54, 0.50],
+    "ear": [0.62, 0.35],
+    "eye_l": [0.52, 0.35],
+    "brow": [0.50, 0.315],
+    "chest": [0.58, 0.64],
+    "l_shoulder": [0.70, 0.615],
+    "r_shoulder": [0.73, 0.60],
+    "l_elbow": [0.96, 0.88],
+    "l_wrist": [0.80, 0.50],
+    "l_mid_tip": [0.772, 0.438],
+    "r_elbow": [0.74, 0.16],
+    "r_wrist": [0.41, 0.23],
+    "r_mid_tip": [0.375, 0.058]
+  },
+  "visibility": {
+    "r_shoulder": "guess"
+  },
+  "pose_intent": {
+    "head_pitch_deg": 28,
+    "torso_pitch_deg": -18,
+    "head_facing_on_screen": "profile_viewer_left"
+  },
+  "depth_hints": {
+    "right_arm": { "elbow_toward_camera": false }
+  },
+  "camera": {
+    "yaw_deg": 70,
+    "pitch_deg": -25,
+    "focal_length_mm": 50
+  },
+  "user_rotations": {}
+}

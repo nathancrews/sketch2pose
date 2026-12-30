@@ -1,0 +1,689 @@
+// Copyright 2026 Nathan Crews
+// Original Author: Nathan Crews
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// DAZ Studio Live Bridge for sketch2pose MCP Server
+// Run this script inside DAZ Studio (File -> Open... or Script IDE).
+// It polls the local IPC directory on the main GUI thread using DzTimer
+// so all scene, bone, content, and viewport operations are thread-safe.
+
+(function () {
+    var oEnv = System.getenv("SKETCH2POSE_BRIDGE_DIR");
+    var sBaseDir = (oEnv && oEnv.length > 0)
+        ? oEnv
+        : (System.getenv("LOCALAPPDATA") + "/Sketch2Pose");
+    sBaseDir = sBaseDir.replace(/\\/g, "/");
+
+    var sCmdDir = sBaseDir + "/commands";
+    var sRespDir = sBaseDir + "/responses";
+    var sStatusFile = sBaseDir + "/bridge_status.json";
+
+    function ensureDir(sPath) {
+        var oDir = new DzDir(sPath);
+        if (!oDir.exists()) {
+            oDir.mkpath(sPath);
+        }
+    }
+
+    ensureDir(sBaseDir);
+    ensureDir(sCmdDir);
+    ensureDir(sRespDir);
+
+    function readTextFile(sPath) {
+        var oFile = new DzFile(sPath);
+        if (!oFile.open(DzFile.ReadOnly)) {
+            return null;
+        }
+        var sContent = oFile.read();
+        oFile.close();
+        return sContent;
+    }
+
+    function writeTextFile(sPath, sContent) {
+        var sTmp = sPath + ".tmp";
+        var oFile = new DzFile(sTmp);
+        if (!oFile.open(DzFile.WriteOnly | DzFile.Truncate)) {
+            return false;
+        }
+        oFile.write(sContent);
+        oFile.close();
+        var oOld = new DzFile(sPath);
+        if (oOld.exists()) {
+            oOld.remove();
+        }
+        var oNew = new DzFile(sTmp);
+        return oNew.rename(sPath);
+    }
+
+    function getSceneFigures() {
+        var aFigs = [];
+        var nNodes = Scene.getNumNodes();
+        for (var i = 0; i < nNodes; i++) {
+            var oNode = Scene.getNode(i);
+            if (oNode && oNode.inherits("DzSkeleton")) {
+                aFigs.push({
+                    name: oNode.name,
+                    label: oNode.getLabel(),
+                    isSelected: oNode.isSelected()
+                });
+            }
+        }
+        return aFigs;
+    }
+
+    function findFigure(sFigureName) {
+        if (sFigureName && sFigureName.length > 0) {
+            var nNodes = Scene.getNumNodes();
+            var sLower = sFigureName.toLowerCase();
+            for (var i = 0; i < nNodes; i++) {
+                var oNode = Scene.getNode(i);
+                if (oNode && oNode.inherits("DzSkeleton")) {
+                    if (oNode.name.toLowerCase() === sLower ||
+                        oNode.getLabel().toLowerCase() === sLower) {
+                        return oNode;
+                    }
+                }
+            }
+            return null;
+        }
+        // Fallback: primary selected skeleton, or first skeleton in scene
+        var oSel = Scene.getPrimarySelection();
+        if (oSel) {
+            var oSkel = oSel.inherits("DzSkeleton") ? oSel : oSel.getSkeleton();
+            if (oSkel) {
+                return oSkel;
+            }
+        }
+        var nTotal = Scene.getNumNodes();
+        for (var j = 0; j < nTotal; j++) {
+            var oCandidate = Scene.getNode(j);
+            if (oCandidate && oCandidate.inherits("DzSkeleton")) {
+                return oCandidate;
+            }
+        }
+        return null;
+    }
+
+    function findBoneInSkeleton(oSkel, sBoneName) {
+        var oBone = oSkel.findBone(sBoneName);
+        if (oBone) {
+            return oBone;
+        }
+        var aBones = oSkel.getAllBones();
+        var sLower = sBoneName.toLowerCase();
+        for (var i = 0; i < aBones.length; i++) {
+            if (aBones[i].name.toLowerCase() === sLower ||
+                aBones[i].getLabel().toLowerCase() === sLower) {
+                return aBones[i];
+            }
+        }
+        return null;
+    }
+
+    function resetSkeletonPose(oSkel) {
+        var aBones = oSkel.getAllBones();
+        for (var i = 0; i < aBones.length; i++) {
+            var oBone = aBones[i];
+            oBone.getXRotControl().setValue(0);
+            oBone.getYRotControl().setValue(0);
+            oBone.getZRotControl().setValue(0);
+            if (oBone.name.toLowerCase() === "hip") {
+                oBone.getXPosControl().setValue(0);
+                oBone.getYPosControl().setValue(0);
+                oBone.getZPosControl().setValue(0);
+            }
+        }
+    }
+
+    function collectDufFiles(sDirPath, sQueryLower, aOut, nMaxResults, nDepth) {
+        if (aOut.length >= nMaxResults || nDepth > 5) {
+            return;
+        }
+        var oDir = new DzDir(sDirPath);
+        if (!oDir.exists()) {
+            return;
+        }
+        var aFiles = oDir.entryList("*.duf", DzDir.Files);
+        for (var i = 0; i < aFiles.length; i++) {
+            if (aOut.length >= nMaxResults) {
+                return;
+            }
+            var sFile = aFiles[i];
+            var sFull = sDirPath + "/" + sFile;
+            if (!sQueryLower || sFull.toLowerCase().indexOf(sQueryLower) !== -1) {
+                aOut.push({
+                    name: sFile.replace(/\.duf$/i, ""),
+                    path: sFull
+                });
+            }
+        }
+        var aSubDirs = oDir.entryList(DzDir.Dirs | DzDir.NoDotAndDotDot);
+        for (var j = 0; j < aSubDirs.length; j++) {
+            if (aOut.length >= nMaxResults) {
+                return;
+            }
+            collectDufFiles(sDirPath + "/" + aSubDirs[j], sQueryLower, aOut, nMaxResults, nDepth + 1);
+        }
+    }
+
+    function handleCommand(oCmd) {
+        var sAction = oCmd.action;
+        var oParams = oCmd.params || {};
+
+        if (sAction === "ping" || sAction === "get_status") {
+            return {
+                ok: true,
+                dazVersion: App.versionString,
+                sceneFile: Scene.getFilename(),
+                figures: getSceneFigures()
+            };
+        }
+
+        if (sAction === "list_content_models") {
+            var oContentMgr = App.getContentMgr();
+            var sQuery = (oParams.query || "Genesis 9").toLowerCase();
+            var nLimit = oParams.limit || 25;
+            var aResults = [];
+            var nDirs = oContentMgr.getNumContentDirectories();
+            for (var i = 0; i < nDirs; i++) {
+                var oBase = oContentMgr.getContentDirectory(i);
+                var sBasePath = oBase.fullPath || String(oBase);
+                var aCandidateRoots = [
+                    sBasePath + "/People/Genesis 9",
+                    sBasePath + "/People/Genesis 8 Female",
+                    sBasePath + "/People/Genesis 8 Male",
+                    sBasePath + "/People"
+                ];
+                for (var r = 0; r < aCandidateRoots.length; r++) {
+                    collectDufFiles(aCandidateRoots[r], sQuery, aResults, nLimit, 0);
+                    if (aResults.length >= nLimit) {
+                        break;
+                    }
+                }
+                if (aResults.length >= nLimit) {
+                    break;
+                }
+            }
+            return { ok: true, models: aResults };
+        }
+
+        if (sAction === "select_or_load_model") {
+            var sTarget = oParams.figure_name_or_path || "";
+            var oExisting = findFigure(sTarget);
+            if (oExisting) {
+                Scene.selectAllNodes(false);
+                oExisting.select(true);
+                return {
+                    ok: true,
+                    actionTaken: "selected_existing",
+                    figure: { name: oExisting.name, label: oExisting.getLabel() }
+                };
+            }
+            if (sTarget.toLowerCase().indexOf(".duf") !== -1) {
+                var oFile = new DzFile(sTarget);
+                if (!oFile.exists()) {
+                    return { ok: false, error: "DUF file not found: " + sTarget };
+                }
+                var bLoaded = App.getContentMgr().openFile(sTarget, true);
+                Scene.update();
+                var oLoaded = findFigure("");
+                return {
+                    ok: bLoaded,
+                    actionTaken: "loaded_duf",
+                    figure: oLoaded ? { name: oLoaded.name, label: oLoaded.getLabel() } : null
+                };
+            }
+            return { ok: false, error: "Figure not found in scene and not a .duf path: " + sTarget };
+        }
+
+        if (sAction === "get_figure_skeleton") {
+            var oSkel = findFigure(oParams.figure_name || "");
+            if (!oSkel) {
+                return { ok: false, error: "No figure found in scene." };
+            }
+            var aBones = oSkel.getAllBones();
+            var oBoneData = {};
+            for (var i = 0; i < aBones.length; i++) {
+                var oBone = aBones[i];
+                oBoneData[oBone.name] = {
+                    x: Number(oBone.getXRotControl().getValue().toFixed(3)),
+                    y: Number(oBone.getYRotControl().getValue().toFixed(3)),
+                    z: Number(oBone.getZRotControl().getValue().toFixed(3))
+                };
+            }
+            return {
+                ok: true,
+                figure: { name: oSkel.name, label: oSkel.getLabel() },
+                bones: oBoneData
+            };
+        }
+
+        if (sAction === "get_joint_positions") {
+            var oSkelJP = findFigure(oParams.figure_name || "");
+            if (!oSkelJP) {
+                return { ok: false, error: "No figure found in scene." };
+            }
+            var aRequested = oParams.bones && oParams.bones.length > 0
+                ? oParams.bones
+                : [
+                    "hip", "pelvis", "spine1", "spine2", "spine3", "spine4",
+                    "neck1", "neck2", "head",
+                    "l_shoulder", "l_upperarm", "l_forearm", "l_hand",
+                    "r_shoulder", "r_upperarm", "r_forearm", "r_hand",
+                    "l_thigh", "l_shin", "l_foot",
+                    "r_thigh", "r_shin", "r_foot"
+                ];
+
+            var oVpMgrJP = MainWindow.getViewportMgr();
+            var oVpJP = oVpMgrJP ? oVpMgrJP.getActiveViewport() : null;
+            var o3DVpJP = oVpJP ? oVpJP.get3DViewport() : null;
+            var oCamJP = o3DVpJP ? o3DVpJP.getCamera() : null;
+            var oCamPos = oCamJP ? oCamJP.getWSPos() : null;
+            var oCamInvRot = oCamJP ? oCamJP.getWSRot().inverse() : null;
+            var nFocal = (oCamJP && oCamJP.getFocalLength) ? oCamJP.getFocalLength() : 65.0;
+            var nFrameW = (oCamJP && oCamJP.getFrameWidth) ? oCamJP.getFrameWidth() : 36.0;
+            var nAspect = (o3DVpJP && o3DVpJP.width && o3DVpJP.height) ? (o3DVpJP.width / o3DVpJP.height) : 1.25;
+            var nTanHalfX = (nFrameW * 0.5) / Math.max(1.0, nFocal);
+            var nTanHalfY = nTanHalfX / Math.max(0.1, nAspect);
+
+            var oJoints = {};
+            for (var ji = 0; ji < aRequested.length; ji++) {
+                var sJName = aRequested[ji];
+                var oJBone = findBoneInSkeleton(oSkelJP, sJName);
+                if (!oJBone) {
+                    continue;
+                }
+                var oWsP = oJBone.getWSPos();
+                var oXCtrl = oJBone.getXRotControl();
+                var oYCtrl = oJBone.getYRotControl();
+                var oZCtrl = oJBone.getZRotControl();
+                var aScreen = null;
+                if (oCamPos && oCamInvRot) {
+                    var oRel = oWsP.subtract(oCamPos);
+                    var oCamSpace = oCamInvRot.multVec(oRel);
+                    // DAZ camera looks along -Z in camera local space
+                    var nDepth = -oCamSpace.z;
+                    if (nDepth > 1.0) {
+                        var u = 0.5 + (oCamSpace.x / (nDepth * nTanHalfX)) * 0.5;
+                        var v = 0.5 - (oCamSpace.y / (nDepth * nTanHalfY)) * 0.5;
+                        aScreen = [Number(u.toFixed(4)), Number(v.toFixed(4))];
+                    }
+                }
+                oJoints[oJBone.name] = {
+                    wsPos: [Number(oWsP.x.toFixed(2)), Number(oWsP.y.toFixed(2)), Number(oWsP.z.toFixed(2))],
+                    screenPos: aScreen,
+                    localRot: {
+                        x: Number(oXCtrl.getValue().toFixed(2)),
+                        y: Number(oYCtrl.getValue().toFixed(2)),
+                        z: Number(oZCtrl.getValue().toFixed(2))
+                    },
+                    rotationOrder: oJBone.getRotationOrder().toString(),
+                    limits: {
+                        x: [Number(oXCtrl.getMin().toFixed(1)), Number(oXCtrl.getMax().toFixed(1))],
+                        y: [Number(oYCtrl.getMin().toFixed(1)), Number(oYCtrl.getMax().toFixed(1))],
+                        z: [Number(oZCtrl.getMin().toFixed(1)), Number(oZCtrl.getMax().toFixed(1))]
+                    }
+                };
+            }
+            return {
+                ok: true,
+                figure: oSkelJP.name,
+                joints: oJoints
+            };
+        }
+
+        if (sAction === "pose_limb_ik") {
+            var oSkelIK = findFigure(oParams.figure_name || "");
+            if (!oSkelIK) {
+                return { ok: false, error: "No figure found in scene." };
+            }
+            var oLimbMap = {
+                "left_arm": ["l_upperarm", "l_forearm", "l_hand"],
+                "right_arm": ["r_upperarm", "r_forearm", "r_hand"],
+                "left_leg": ["l_thigh", "l_shin", "l_foot"],
+                "right_leg": ["r_thigh", "r_shin", "r_foot"]
+            };
+            var aChain = oLimbMap[oParams.limb || ""];
+            if (!aChain) {
+                return { ok: false, error: "Unknown limb: " + oParams.limb + ". Expected left_arm, right_arm, left_leg, or right_leg." };
+            }
+            var oUpper = findBoneInSkeleton(oSkelIK, aChain[0]);
+            var oLower = findBoneInSkeleton(oSkelIK, aChain[1]);
+            var oEnd = findBoneInSkeleton(oSkelIK, aChain[2]);
+            if (!oUpper || !oLower || !oEnd) {
+                return { ok: false, error: "Limb bones not found on figure: " + aChain.join(", ") };
+            }
+
+            // Resolve target world-space position (absolute or relative_to + offset)
+            var oTargetPos;
+            if (oParams.relative_to) {
+                var oAnchor = findBoneInSkeleton(oSkelIK, oParams.relative_to);
+                if (!oAnchor) {
+                    return { ok: false, error: "Anchor bone not found: " + oParams.relative_to };
+                }
+                var aOff = oParams.offset || [0, 0, 0];
+                oTargetPos = oAnchor.getWSPos().add(new DzVec3(Number(aOff[0]), Number(aOff[1]), Number(aOff[2])));
+            } else if (oParams.target_pos && oParams.target_pos.length === 3) {
+                oTargetPos = new DzVec3(Number(oParams.target_pos[0]), Number(oParams.target_pos[1]), Number(oParams.target_pos[2]));
+            } else {
+                return { ok: false, error: "Provide either target_pos [x,y,z] or relative_to + offset." };
+            }
+
+            var aPole = oParams.pole_dir || [0, 0, -1];
+            var oPoleDir = new DzVec3(Number(aPole[0]), Number(aPole[1]), Number(aPole[2]));
+            if (oPoleDir.length() < 1e-4) {
+                oPoleDir = new DzVec3(0, 0, -1);
+            }
+            oPoleDir = oPoleDir.normalized();
+
+            beginUndo();
+            // Reset upper & lower to measure exact rest limb lengths and directions
+            oUpper.getXRotControl().setValue(0);
+            oUpper.getYRotControl().setValue(0);
+            oUpper.getZRotControl().setValue(0);
+            oLower.getXRotControl().setValue(0);
+            oLower.getYRotControl().setValue(0);
+            oLower.getZRotControl().setValue(0);
+
+            var p0 = oUpper.getWSPos();
+            var p1 = oLower.getWSPos();
+            var p2 = oEnd.getWSPos();
+            var v1 = p1.subtract(p0);
+            var v2 = p2.subtract(p1);
+            var L1 = v1.length();
+            var L2 = v2.length();
+            var uRestDir = v1.normalized();
+            var uRestRot = oUpper.getWSRot();
+            var lRestDir = v2.normalized();
+            var lRestRot = oLower.getWSRot();
+
+            var toTarget = oTargetPos.subtract(p0);
+            var dist = toTarget.length();
+            var minDist = Math.abs(L1 - L2) + 0.5;
+            var maxDist = (L1 + L2) - 0.5;
+            var d = Math.max(minDist, Math.min(maxDist, dist));
+            var dirT = dist > 1e-4 ? toTarget.normalized() : uRestDir;
+
+            // Law of cosines for upper-limb angle from target vector
+            var cosA = (L1 * L1 + d * d - L2 * L2) / (2.0 * L1 * d);
+            cosA = Math.max(-1.0, Math.min(1.0, cosA));
+            var sinA = Math.sqrt(Math.max(0.0, 1.0 - cosA * cosA));
+
+            // Orthogonalize pole_dir against dirT
+            var proj = dirT.scale(oPoleDir.dot(dirT));
+            var bendDir = oPoleDir.subtract(proj);
+            if (bendDir.length() < 1e-4) {
+                bendDir = new DzVec3(0, 1, 0).subtract(dirT.scale(dirT.y));
+                if (bendDir.length() < 1e-4) {
+                    bendDir = new DzVec3(1, 0, 0);
+                }
+            }
+            bendDir = bendDir.normalized();
+
+            var desiredElbow = p0.add(dirT.scale(L1 * cosA)).add(bendDir.scale(L1 * sinA));
+            var d1 = desiredElbow.subtract(p0).normalized();
+
+            var qUpperDelta = new DzQuat(uRestDir, d1);
+            oUpper.setWSRot(qUpperDelta.multiply(uRestRot));
+
+            // Recompute actual elbow world position after setting upper bone
+            var p1Actual = oLower.getWSPos();
+            var d2 = oTargetPos.subtract(p1Actual).normalized();
+            var lCurrDir = oEnd.getWSPos().subtract(p1Actual).normalized();
+            var lCurrRot = oLower.getWSRot();
+            var qLowerDelta = new DzQuat(lCurrDir, d2);
+            oLower.setWSRot(qLowerDelta.multiply(lCurrRot));
+
+            if (oParams.end_rot) {
+                if (oParams.end_rot.x !== undefined) {
+                    oEnd.getXRotControl().setValue(Number(oParams.end_rot.x));
+                }
+                if (oParams.end_rot.y !== undefined) {
+                    oEnd.getYRotControl().setValue(Number(oParams.end_rot.y));
+                }
+                if (oParams.end_rot.z !== undefined) {
+                    oEnd.getZRotControl().setValue(Number(oParams.end_rot.z));
+                }
+            }
+
+            acceptUndo("sketch2pose: Limb IK (" + oParams.limb + ")");
+            Scene.update();
+
+            var pEndActual = oEnd.getWSPos();
+            var pElbowActual = oLower.getWSPos();
+            return {
+                ok: true,
+                limb: oParams.limb,
+                upperBone: {
+                    name: oUpper.name,
+                    localRot: {
+                        x: Number(oUpper.getXRotControl().getValue().toFixed(2)),
+                        y: Number(oUpper.getYRotControl().getValue().toFixed(2)),
+                        z: Number(oUpper.getZRotControl().getValue().toFixed(2))
+                    }
+                },
+                lowerBone: {
+                    name: oLower.name,
+                    localRot: {
+                        x: Number(oLower.getXRotControl().getValue().toFixed(2)),
+                        y: Number(oLower.getYRotControl().getValue().toFixed(2)),
+                        z: Number(oLower.getZRotControl().getValue().toFixed(2))
+                    }
+                },
+                actualElbowPos: [Number(pElbowActual.x.toFixed(2)), Number(pElbowActual.y.toFixed(2)), Number(pElbowActual.z.toFixed(2))],
+                actualEndPos: [Number(pEndActual.x.toFixed(2)), Number(pEndActual.y.toFixed(2)), Number(pEndActual.z.toFixed(2))],
+                targetPos: [Number(oTargetPos.x.toFixed(2)), Number(oTargetPos.y.toFixed(2)), Number(oTargetPos.z.toFixed(2))]
+            };
+        }
+
+        if (sAction === "reset_pose") {
+            var oSkelReset = findFigure(oParams.figure_name || "");
+            if (!oSkelReset) {
+                return { ok: false, error: "No figure found in scene." };
+            }
+            beginUndo();
+            resetSkeletonPose(oSkelReset);
+            acceptUndo("sketch2pose: Reset Pose");
+            Scene.update();
+            return { ok: true, figure: oSkelReset.name };
+        }
+
+        if (sAction === "apply_pose") {
+            var oSkelPose = findFigure(oParams.figure_name || "");
+            if (!oSkelPose) {
+                return { ok: false, error: "No figure found in scene." };
+            }
+            beginUndo();
+            if (oParams.reset_first) {
+                resetSkeletonPose(oSkelPose);
+            }
+            var oRots = oParams.bone_rotations || {};
+            var aMissing = [];
+            var nApplied = 0;
+            for (var sBone in oRots) {
+                if (!oRots.hasOwnProperty(sBone)) {
+                    continue;
+                }
+                var oBone = findBoneInSkeleton(oSkelPose, sBone);
+                if (!oBone) {
+                    aMissing.push(sBone);
+                    continue;
+                }
+                var oVec = oRots[sBone];
+                if (oVec.x !== undefined) {
+                    oBone.getXRotControl().setValue(Number(oVec.x));
+                }
+                if (oVec.y !== undefined) {
+                    oBone.getYRotControl().setValue(Number(oVec.y));
+                }
+                if (oVec.z !== undefined) {
+                    oBone.getZRotControl().setValue(Number(oVec.z));
+                }
+                nApplied++;
+            }
+            var oTrans = oParams.hip_translation;
+            if (oTrans) {
+                var oHip = findBoneInSkeleton(oSkelPose, "hip");
+                if (oHip) {
+                    if (oTrans.x !== undefined) {
+                        oHip.getXPosControl().setValue(Number(oTrans.x));
+                    }
+                    if (oTrans.y !== undefined) {
+                        oHip.getYPosControl().setValue(Number(oTrans.y));
+                    }
+                    if (oTrans.z !== undefined) {
+                        oHip.getZPosControl().setValue(Number(oTrans.z));
+                    }
+                }
+            }
+            acceptUndo("sketch2pose: Apply Pose");
+            Scene.update();
+            return {
+                ok: true,
+                figure: oSkelPose.name,
+                appliedBones: nApplied,
+                missingBones: aMissing
+            };
+        }
+
+        if (sAction === "set_camera_view") {
+            var oSkelCam = findFigure(oParams.figure_name || "");
+            var oVpMgr = MainWindow.getViewportMgr();
+            var oVp = oVpMgr ? oVpMgr.getActiveViewport() : null;
+            var o3DVp = oVp ? oVp.get3DViewport() : null;
+            var oCam = o3DVp ? o3DVp.getCamera() : null;
+            if (!oCam) {
+                return { ok: false, error: "No active 3D viewport camera found." };
+            }
+            var oTarget = new DzVec3(0, 95, 0);
+            var nDist = 260;
+            if (oSkelCam) {
+                var oBox = oSkelCam.getWSBoundingBox();
+                var oCenter = oBox.getCenter();
+                oTarget = oCenter;
+                if (oParams.preset === "upper_body_three_quarter" || oParams.preset === "upper_body_front") {
+                    oTarget = new DzVec3(oCenter.x, oBox.maxY - 35, oCenter.z);
+                    nDist = 135;
+                }
+            }
+            var sPreset = oParams.preset || "front";
+            var oPos = new DzVec3(oTarget.x, oTarget.y, oTarget.z + nDist);
+            if (sPreset === "back") {
+                oPos = new DzVec3(oTarget.x, oTarget.y, oTarget.z - nDist);
+            } else if (sPreset === "left") {
+                oPos = new DzVec3(oTarget.x + nDist, oTarget.y, oTarget.z);
+            } else if (sPreset === "right") {
+                oPos = new DzVec3(oTarget.x - nDist, oTarget.y, oTarget.z);
+            } else if (sPreset === "three_quarter" || sPreset === "upper_body_three_quarter") {
+                oPos = new DzVec3(oTarget.x - nDist * 0.55, oTarget.y + 10, oTarget.z + nDist * 0.83);
+            }
+            oCam.setWSPos(oPos);
+            oCam.aimAt(oTarget);
+            Scene.update();
+            return { ok: true, preset: sPreset };
+        }
+
+        if (sAction === "render_viewport_preview") {
+            var sOutPath = (oParams.output_path || (sBaseDir + "/viewport_preview.png")).replace(/\\/g, "/");
+            var oVpMgr2 = MainWindow.getViewportMgr();
+            var oVp2 = oVpMgr2 ? oVpMgr2.getActiveViewport() : null;
+            var o3DVp2 = oVp2 ? oVp2.get3DViewport() : null;
+            if (!o3DVp2) {
+                return { ok: false, error: "No active 3D viewport found." };
+            }
+            var oImg = o3DVp2.captureImage();
+            if (!oImg) {
+                return { ok: false, error: "captureImage() returned null." };
+            }
+            var bSaved = oImg.save(sOutPath);
+            return { ok: bSaved, output_path: sOutPath };
+        }
+
+        return { ok: false, error: "Unknown action: " + sAction };
+    }
+
+    function writeHeartbeat() {
+        var oStatus = {
+            alive: true,
+            timestampMs: Date.now(),
+            dazVersion: App.versionString,
+            figures: getSceneFigures()
+        };
+        writeTextFile(sStatusFile, JSON.stringify(oStatus, null, 2));
+    }
+
+    function pollCommands() {
+        var oDir = new DzDir(sCmdDir);
+        var aFiles = oDir.entryList("*.json", DzDir.Files);
+        for (var i = 0; i < aFiles.length; i++) {
+            var sFile = aFiles[i];
+            if (sFile.indexOf(".tmp") !== -1) {
+                continue;
+            }
+            var sCmdPath = sCmdDir + "/" + sFile;
+            var sRaw = readTextFile(sCmdPath);
+            var oRemove = new DzFile(sCmdPath);
+            oRemove.remove();
+            if (!sRaw) {
+                continue;
+            }
+            var oResp;
+            try {
+                var oCmd = JSON.parse(sRaw);
+                oResp = handleCommand(oCmd);
+                oResp.id = oCmd.id;
+            } catch (err) {
+                oResp = { ok: false, error: String(err) };
+            }
+            writeTextFile(sRespDir + "/" + sFile, JSON.stringify(oResp, null, 2));
+        }
+    }
+
+    var bRunning = true;
+    var nTickCount = 0;
+
+    var oDlg = new DzBasicDialog();
+    oDlg.caption = "sketch2pose MCP Bridge";
+
+    var oLabel = new DzLabel(oDlg);
+    oLabel.text = "sketch2pose DAZ Bridge is RUNNING (non-blocking).\nIPC Directory:\n" + sBaseDir;
+    oDlg.addWidget(oLabel);
+
+    var oStopBtn = new DzPushButton(oDlg);
+    oStopBtn.text = "Stop Bridge";
+    oStopBtn.clicked.connect(function () {
+        bRunning = false;
+        oDlg.close();
+    });
+    oDlg.addWidget(oStopBtn);
+
+    oDlg.showAcceptButton(false);
+    oDlg.showCancelButton(false);
+
+    writeHeartbeat();
+    oDlg.show();
+
+    while (bRunning && oDlg.visible) {
+        pollCommands();
+        nTickCount++;
+        if (nTickCount % 40 === 0) {
+            writeHeartbeat();
+        }
+        processEvents();
+        sleep(50);
+    }
+
+    writeTextFile(sStatusFile, JSON.stringify({ alive: false, timestampMs: Date.now() }, null, 2));
+})();
