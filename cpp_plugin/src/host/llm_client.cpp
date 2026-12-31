@@ -975,7 +975,7 @@ void LlmClient::stepOpenAi(
     }
     if (isOpenRouter)
     {
-        headers.insert("HTTP-Referer", "https://pelogic.com");
+        headers.insert("HTTP-Referer", "https://github.com/nathancrews/sketch2pose");
         headers.insert("X-Title", "Sketch2Pose DAZ Studio AI Host");
     }
 

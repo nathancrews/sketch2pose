@@ -42,7 +42,7 @@ def resolve_bundled_model_dir(model_name: str, cache_dir: Path) -> Path | None:
     if env_dir:
         candidates.append(Path(env_dir))
     candidates.append(Path(__file__).resolve().parent.parent / "models" / "whisper" / model_name)
-    candidates.append(Path(r"C:\Program Files\Pelogic\Sketch2Pose\models\whisper") / model_name)
+    candidates.append(Path(r"C:\Program Files\Sketch2Pose\models\whisper") / model_name)
     candidates.append(cache_dir / model_name)
     for candidate in candidates:
         if (candidate / "model.bin").is_file() and (candidate / "config.json").is_file():

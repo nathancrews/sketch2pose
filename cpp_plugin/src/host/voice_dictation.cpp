@@ -179,7 +179,7 @@ QByteArray VoiceDictationService::buildWavBytes() const
 QString VoiceDictationService::resolveLocalSttScriptPath()
 {
     const QStringList candidates{
-        QStringLiteral("C:/Program Files/Pelogic/Sketch2Pose/scripts/local_stt.py"),
+        QStringLiteral("C:/Program Files/Sketch2Pose/scripts/local_stt.py"),
         QStringLiteral("D:/Projects/sketch2pose/scripts/local_stt.py")
     };
     for (const QString& p : candidates)

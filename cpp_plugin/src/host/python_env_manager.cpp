@@ -48,7 +48,7 @@ QString PythonEnvManager::bundledPythonDir()
     }
 #ifdef Q_OS_WIN
     {
-        QSettings reg(QStringLiteral("HKEY_LOCAL_MACHINE\\Software\\Pelogic\\Sketch2Pose"), QSettings::NativeFormat);
+        QSettings reg(QStringLiteral("HKEY_LOCAL_MACHINE\\Software\\Sketch2Pose"), QSettings::NativeFormat);
         const QString regDir = reg.value(QStringLiteral("InstallDir")).toString().trimmed();
         if (!regDir.isEmpty())
         {
@@ -56,7 +56,7 @@ QString PythonEnvManager::bundledPythonDir()
         }
     }
 #endif
-    roots << QStringLiteral("C:/Program Files/Pelogic/Sketch2Pose");
+    roots << QStringLiteral("C:/Program Files/Sketch2Pose");
 
     for (const QString& root : roots)
     {
@@ -127,7 +127,7 @@ QString PythonEnvManager::resolvePythonExecutable()
 QString PythonEnvManager::resolveSetupScriptPath()
 {
     const QStringList candidates{
-        QStringLiteral("C:/Program Files/Pelogic/Sketch2Pose/scripts/Setup-PythonEnv.ps1"),
+        QStringLiteral("C:/Program Files/Sketch2Pose/scripts/Setup-PythonEnv.ps1"),
         QStringLiteral("D:/Projects/sketch2pose/scripts/Setup-PythonEnv.ps1")
     };
     for (const QString& path : candidates)

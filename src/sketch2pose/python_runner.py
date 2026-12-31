@@ -42,7 +42,7 @@ class PythonScriptRunner:
             if bundled.is_file():
                 return str(bundled)
 
-        default_bundled = Path(r"C:\Program Files\Pelogic\Sketch2Pose\python\python.exe")
+        default_bundled = Path(r"C:\Program Files\Sketch2Pose\python\python.exe")
         if default_bundled.is_file():
             return str(default_bundled)
 

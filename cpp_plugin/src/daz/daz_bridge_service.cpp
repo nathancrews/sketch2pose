@@ -104,14 +104,14 @@ void DazBridgeService::startExternalHttpMcp(quint16 bridgePort)
     QStringList args;
     QStringList candidateExes;
     {
-        QSettings reg(QStringLiteral("HKEY_LOCAL_MACHINE\\Software\\Pelogic\\Sketch2Pose"), QSettings::NativeFormat);
+        QSettings reg(QStringLiteral("HKEY_LOCAL_MACHINE\\Software\\Sketch2Pose"), QSettings::NativeFormat);
         const QString regDir = reg.value(QStringLiteral("InstallDir")).toString();
         if (!regDir.isEmpty())
         {
             candidateExes << QDir(regDir).filePath(QStringLiteral("sketch2pose-mcp.exe"));
         }
     }
-    candidateExes << QStringLiteral("C:/Program Files/Pelogic/Sketch2Pose/sketch2pose-mcp.exe");
+    candidateExes << QStringLiteral("C:/Program Files/Sketch2Pose/sketch2pose-mcp.exe");
     for (const QString& cand : candidateExes)
     {
         if (QFileInfo::exists(cand))

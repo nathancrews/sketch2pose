@@ -397,8 +397,8 @@ AgentSettings AgentSettings::createDefault()
         {}
     });
 
-    const QString bundledExe = QStringLiteral("C:/Program Files/Pelogic/Sketch2Pose/sketch2pose-mcp.exe");
-    const QString installedPkgDir = QStringLiteral("C:/Program Files/Pelogic/Sketch2Pose");
+    const QString bundledExe = QStringLiteral("C:/Program Files/Sketch2Pose/sketch2pose-mcp.exe");
+    const QString installedPkgDir = QStringLiteral("C:/Program Files/Sketch2Pose");
     const QString devPkgDir = QStringLiteral("d:/Projects/sketch2pose");
 
     if (PythonEnvManager::isManagedVenvReady() && QDir(devPkgDir + "/src/sketch2pose").exists())

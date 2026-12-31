@@ -38,7 +38,7 @@ void DazAiHostPlugin::shutdown()
 }
 
 DZ_CUSTOM_PLUGIN_DEFINITION(DazAiHostPlugin);
-DZ_PLUGIN_AUTHOR("Pelogic");
+DZ_PLUGIN_AUTHOR("Nathan Crews");
 DZ_PLUGIN_VERSION(PLUGIN_MAJOR, PLUGIN_MINOR, PLUGIN_REV, PLUGIN_BUILD);
 DZ_PLUGIN_DESCRIPTION(
     QString("Native Open AI Host & Localhost JSON-RPC Scene Bridge for %1. "
