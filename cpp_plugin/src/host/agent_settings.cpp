@@ -399,28 +399,17 @@ AgentSettings AgentSettings::createDefault()
 
     const QString bundledExe = QStringLiteral("C:/Program Files/Sketch2Pose/sketch2pose-mcp.exe");
     const QString installedPkgDir = QStringLiteral("C:/Program Files/Sketch2Pose");
+    const QString appDataDir = AgentSettingsStore::settingsDirPath();
     const QString devPkgDir = QStringLiteral("d:/Projects/sketch2pose");
 
-    if (PythonEnvManager::isManagedVenvReady() && QDir(devPkgDir + "/src/sketch2pose").exists())
+    if (PythonEnvManager::isManagedVenvReady() && QDir(installedPkgDir + "/mcp_src/sketch2pose").exists())
     {
         s.mcpServers.append(McpServerConfigEntry{
             "sketch2pose",
             "Sketch2Pose MCP Service",
             PythonEnvManager::hostVenvPython(),
             QStringList{"-m", "sketch2pose.server"},
-            devPkgDir,
-            {{"DAZ_BRIDGE_HTTP_URL", "http://127.0.0.1:18490"}, {"PYTHONPATH", devPkgDir + "/src"}},
-            true
-        });
-    }
-    else if (PythonEnvManager::isManagedVenvReady() && QDir(installedPkgDir + "/mcp_src/sketch2pose").exists())
-    {
-        s.mcpServers.append(McpServerConfigEntry{
-            "sketch2pose",
-            "Sketch2Pose MCP Service",
-            PythonEnvManager::hostVenvPython(),
-            QStringList{"-m", "sketch2pose.server"},
-            installedPkgDir,
+            appDataDir,
             {{"DAZ_BRIDGE_HTTP_URL", "http://127.0.0.1:18490"}, {"PYTHONPATH", installedPkgDir + "/mcp_src"}},
             true
         });
@@ -432,8 +421,20 @@ AgentSettings AgentSettings::createDefault()
             "Sketch2Pose MCP Service",
             bundledExe,
             QStringList{},
-            installedPkgDir,
+            appDataDir,
             {{"DAZ_BRIDGE_HTTP_URL", "http://127.0.0.1:18490"}},
+            true
+        });
+    }
+    else if (PythonEnvManager::isManagedVenvReady() && QDir(devPkgDir + "/src/sketch2pose").exists())
+    {
+        s.mcpServers.append(McpServerConfigEntry{
+            "sketch2pose",
+            "Sketch2Pose MCP Service",
+            PythonEnvManager::hostVenvPython(),
+            QStringList{"-m", "sketch2pose.server"},
+            devPkgDir,
+            {{"DAZ_BRIDGE_HTTP_URL", "http://127.0.0.1:18490"}, {"PYTHONPATH", devPkgDir + "/src"}},
             true
         });
     }
@@ -444,8 +445,8 @@ AgentSettings AgentSettings::createDefault()
             "Sketch2Pose MCP Service",
             PythonEnvManager::resolvePythonExecutable(),
             QStringList{"-m", "sketch2pose.server"},
-            devPkgDir,
-            {{"DAZ_BRIDGE_HTTP_URL", "http://127.0.0.1:18490"}, {"PYTHONPATH", devPkgDir + "/src"}},
+            appDataDir,
+            {{"DAZ_BRIDGE_HTTP_URL", "http://127.0.0.1:18490"}, {"PYTHONPATH", installedPkgDir + "/mcp_src"}},
             true
         });
     }
