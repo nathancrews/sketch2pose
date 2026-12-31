@@ -147,10 +147,8 @@ AgentSettingsDialog::AgentSettingsDialog(
     auto* ssoRow = new QHBoxLayout();
     auto* openRouterSsoBtn = new QPushButton("1-Click Sign in with OpenRouter (Recommended)", accountsContainer);
     openRouterSsoBtn->setObjectName("PrimaryButton");
-    auto* googleSsoBtn = new QPushButton("Sign in with Google (Gemini)", accountsContainer);
     auto* openAiSsoBtn = new QPushButton("Sign in with ChatGPT / OpenAI", accountsContainer);
     ssoRow->addWidget(openRouterSsoBtn);
-    ssoRow->addWidget(googleSsoBtn);
     ssoRow->addWidget(openAiSsoBtn);
     ssoRow->addStretch();
     card1->addLayout(ssoRow);
@@ -388,9 +386,6 @@ AgentSettingsDialog::AgentSettingsDialog(
     connect(testActiveBtn, &QPushButton::clicked, this, &AgentSettingsDialog::onTestActiveConnection);
     connect(testAllBtn, &QPushButton::clicked, this, &AgentSettingsDialog::onTestAllConfigured);
 
-    connect(googleSsoBtn, &QPushButton::clicked, this, [this]() {
-        m_oauthBroker->startSignIn("gemini", m_settings);
-    });
     connect(openRouterSsoBtn, &QPushButton::clicked, this, [this]() {
         m_oauthBroker->startSignIn("openrouter", m_settings);
     });
@@ -686,13 +681,13 @@ void AgentSettingsDialog::onQuickServiceChanged(int)
     if (id == "gemini")
     {
         m_quickStepsLabel->setText(
-            "Step 1: Click 'Open Google AI Studio Keys', sign in, and click 'Create API Key'.\n"
-            "Step 2: Or click 'Sign in with Google' above for 1-Click OAuth sign-in.\n"
-            "Step 3: Paste the key below and click 'Test & Activate'."
+            "Step 1: Click '1. Open Google AI Studio Keys', sign in, and click 'Create API Key'.\n"
+            "Step 2: Paste your Gemini API key below and click 'Test & Activate'.\n"
+            "Tip: For 1-click browser sign-in without an API key, use OpenRouter (Recommended)."
         );
         m_openKeysBtn->setText("1. Open Google AI Studio Keys");
         m_openBillingBtn->setText("2. Open AI Studio Billing");
-        m_quickSsoBtn->setVisible(true);
+        m_quickSsoBtn->setVisible(false);
     }
     else if (id == "openrouter")
     {

@@ -912,14 +912,6 @@ void DzSketch2PosePane::addWelcomeCardIfNeeded(ChatSessionView* session)
     });
     ssoRow->addWidget(openRouterBtn);
 
-    auto* googleBtn = new QPushButton("Google (Gemini)", card);
-    googleBtn->setObjectName("SmallHeaderBtn");
-    googleBtn->setCursor(Qt::PointingHandCursor);
-    connect(googleBtn, &QPushButton::clicked, this, [this]() {
-        m_oauthBroker->startSignIn(QStringLiteral("gemini"), m_settings);
-    });
-    ssoRow->addWidget(googleBtn);
-
     auto* openAiBtn = new QPushButton("OpenAI", card);
     openAiBtn->setObjectName("SmallHeaderBtn");
     openAiBtn->setCursor(Qt::PointingHandCursor);
